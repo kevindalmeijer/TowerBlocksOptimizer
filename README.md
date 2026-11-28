@@ -1,6 +1,6 @@
 # TowerBlocksOptimizer
 
-Optimize the city layout for games like City Bloxx and Tower Bloxx ([play online](https://www.gameflare.com/online-game/tower-bloxx/)).
+Optimize the city layout for games like City Bloxx and Tower Bloxx.
 
 In these games, players are challenged to build the optimal city by placing towers on a rectangular grid. There are four types of towers that increase in score, but are also increasingly more difficult to place.
 
@@ -11,6 +11,9 @@ In these games, players are challenged to build the optimal city by placing towe
 
 Every cell has at most four neighbors: up, down, left, right.
 The rules only apply when a tower is placed, and new towers may replace existing towers.
+
+**[▶ Try the game in your browser!](https://kevindalmeijer.github.io/TowerBlocksOptimizer/)**
+This is a custom version of the game that only focuses on the layout optimization.
 
 ## Example
 

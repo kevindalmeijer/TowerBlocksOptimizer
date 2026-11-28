@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tower Bloxx puzzle: play in your browser</title>
+<meta name="description" content="Interactive version of the City Bloxx / Tower Bloxx city-layout puzzle from TowerBlocksOptimizer.">
+<style>
+  :root {
+    --bg: #f7f6f3;
+    --panel: #ffffff;
+    --ink: #1d1d1f;
+    --muted: #6b6b70;
+    --line: #dedcd6;
+    --empty: #ecebe6;
+    --accent: #1d1d1f;
+    --c0: #0075B5;
+    --c1: #D7263D;
+    --c2: #2E9A47;
+    --c3: #F4C430;
+    --bad: #c62828;
+    --good: #2E7D32;
+    --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17171a;
+      --panel: #212125;
+      --ink: #f2f2f4;
+      --muted: #a0a0a8;
+      --line: #36363c;
+      --empty: #2c2c31;
+      --accent: #f2f2f4;
+      --bad: #ef5350;
+      --good: #66bb6a;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    padding: 24px 16px 48px;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; }
+  header h1 { font-size: 24px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  header p { margin: 0; color: var(--muted); }
+  header a { color: inherit; }
+  details.rules { margin: 14px 0 18px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; }
+  details.rules summary { cursor: pointer; font-weight: 600; }
+  details.rules ul { margin: 8px 0 4px; padding-left: 20px; }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+  @media (max-width: 820px) { .layout { grid-template-columns: 1fr; } }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+
+  .setup { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; margin-bottom: 14px; }
+  .setup label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 3px; }
+  .setup input, .setup select {
+    font: inherit; color: var(--ink); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px;
+  }
+  .setup input[type=number] { width: 64px; }
+
+  button {
+    font: inherit; color: var(--ink); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 7px; padding: 6px 12px; cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: var(--muted); }
+  button:disabled { opacity: 0.4; cursor: default; }
+  button.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+
+  .palette { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
+  .swatch {
+    display: flex; align-items: center; gap: 8px; padding: 8px 10px; text-align: left;
+    border: 2px solid var(--line); border-radius: 9px; background: var(--panel);
+  }
+  .swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .swatch { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+  body.dragging, body.dragging * { cursor: grabbing !important; }
+  .ghost {
+    position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none;
+    border-radius: 7px; opacity: 0.92;
+    box-shadow: 0 10px 24px rgba(0,0,0,0.28);
+    transform: translate(-50%, -50%) scale(1.08);
+  }
+  .ghost::after {
+    content: ""; position: absolute; left: 18%; right: 18%; top: 18%; height: 14%;
+    border-radius: 3px; background: rgba(255,255,255,0.28);
+  }
+  .ghost.trash { opacity: 0.5; filter: grayscale(0.7); transform: translate(-50%, -50%) scale(0.8) rotate(-10deg); transition: transform 0.12s ease, opacity 0.12s ease; }
+  .ghost.trash::before {
+    content: "\2715"; position: absolute; inset: 0; display: grid; place-items: center;
+    color: #fff; font: 700 28px/1 system-ui, sans-serif; text-shadow: 0 1px 3px rgba(0,0,0,0.5);
+  }
+  .cell.lifted { opacity: 0.35; }
+  .board.removing { outline: 2px dashed var(--bad); outline-offset: 4px; border-radius: 10px; }
+  .cell.drop-ok { outline: 3px solid var(--good); outline-offset: 2px; }
+  .cell.drop-bad { outline: 3px solid var(--bad); outline-offset: 2px; }
+  .swatch[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .swatch .chip { width: 22px; height: 22px; border-radius: 5px; flex: none; }
+  .swatch .txt { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
+  .swatch .name { font-weight: 600; }
+  .swatch .pts { font-size: 12px; color: var(--muted); }
+  .swatch kbd { margin-left: auto; font: 11px ui-monospace, monospace; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  @media (max-width: 520px) { .swatch kbd { display: none; } .swatch { padding: 6px; gap: 6px; } }
+
+  .board-wrap { display: flex; justify-content: center; }
+  .board {
+    --n: 5; --m: 5;
+    --cell: min(64px, calc((min(100vw, 640px) - 80px) / var(--m)));
+    display: grid;
+    grid-template-columns: repeat(var(--m), var(--cell));
+    grid-auto-rows: var(--cell);
+    gap: 4px;
+    padding: 4px;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .cell {
+    position: relative; border: 0; padding: 0; border-radius: 7px;
+    background: var(--empty); cursor: pointer;
+    transition: transform 0.08s ease, background-color 0.12s ease;
+  }
+  .cell:hover { transform: scale(1.04); }
+  .cell[data-k="0"] { background: var(--c0); }
+  .cell[data-k="1"] { background: var(--c1); }
+  .cell[data-k="2"] { background: var(--c2); }
+  .cell[data-k="3"] { background: var(--c3); }
+  .cell[data-k]:not([data-k="-1"])::after {
+    /* subtle roof line so the blocks read as buildings */
+    content: ""; position: absolute; left: 18%; right: 18%; top: 18%; height: 14%;
+    border-radius: 3px; background: rgba(255,255,255,0.28);
+  }
+  .board.hints .cell.ok::before {
+    content: ""; position: absolute; inset: 0; border-radius: 7px;
+    box-shadow: 0 0 0 2px var(--hint) inset; pointer-events: none;
+  }
+  .board.hints .cell.ok[data-k="-1"]::before {
+    background: radial-gradient(circle, var(--hint) 0 13%, transparent 14%);
+  }
+  .cell.last { outline: 2px dashed var(--accent); outline-offset: 2px; }
+  .cell.shake { animation: shake 0.32s ease; }
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-5px); } 40% { transform: translateX(5px); }
+    60% { transform: translateX(-3px); } 80% { transform: translateX(3px); }
+  }
+  .cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .status { min-height: 1.45em; margin-top: 12px; text-align: center; color: var(--muted); }
+  .status.bad { color: var(--bad); }
+  .status.good { color: var(--good); }
+
+  .score-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .score { font-size: 38px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .best { font-size: 13px; color: var(--muted); margin-top: 2px; min-height: 1.2em; }
+  .best.hit { color: var(--good); font-weight: 600; }
+
+  .counts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 14px 0; }
+  .count { text-align: center; padding: 6px 0; border-radius: 7px; background: var(--bg); font-variant-numeric: tabular-nums; }
+  .count .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .row > button { flex: 1; }
+  .toggle { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; font-size: 14px; cursor: pointer; }
+
+  .log h3 { font-size: 13px; margin: 16px 0 6px; display: flex; justify-content: space-between; align-items: center; }
+  .log h3 button { font-size: 12px; padding: 2px 8px; }
+  .moves {
+    max-height: 210px; overflow: auto; margin: 0; padding: 0; list-style: none;
+    font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+    border: 1px solid var(--line); border-radius: 7px; background: var(--bg);
+  }
+  .moves li { padding: 0 8px; display: flex; gap: 8px; cursor: pointer; }
+  .moves li:hover { background: var(--empty); }
+  .moves li.future { opacity: 0.38; }
+  .moves li.current { font-weight: 700; }
+  .moves li .i { color: var(--muted); width: 2.5em; text-align: right; }
+  .moves li .d { width: 9px; height: 9px; border-radius: 2px; align-self: center; }
+  .moves .empty { color: var(--muted); padding: 6px 8px; cursor: default; }
+  .help { font-size: 12px; color: var(--muted); margin-top: 10px; }
+  footer { margin-top: 28px; font-size: 13px; color: var(--muted); text-align: center; }
+  footer a { color: inherit; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Build the best city!</h1>
+    <p>A playable version of the City Bloxx / Tower Bloxx layout puzzle from
+      <a href="https://github.com/kevindalmeijer/TowerBlocksOptimizer">TowerBlocksOptimizer</a>.</p>
+  </header>
+
+  <details class="rules" open>
+    <summary>Rules</summary>
+    <ul>
+      <li><b>Blue</b> can always be placed. <b>Red</b> needs a blue neighbour. <b>Green</b> needs a blue and a red neighbour. <b>Yellow</b> needs a blue, a red and a green neighbour.</li>
+      <li>Neighbours are up, down, left and right. The rule is checked only <i>when a tower is placed</i>.</li>
+      <li>You may build over an existing tower. Only the final city is scored.</li>
+    </ul>
+  </details>
+
+  <div class="layout">
+    <section class="card">
+      <div class="setup">
+        <label>Rows <input id="rows" type="number" min="1" max="12" value="5"></label>
+        <label>Columns <input id="cols" type="number" min="1" max="12" value="5"></label>
+        <label>Scoring
+          <select id="scoring">
+            <option value="towerbloxx">Tower Bloxx (205 / 966 / 2677 / 5738)</option>
+            <option value="simple">Simple (1 / 2 / 3 / 4)</option>
+            <option value="yellow">Yellow only (0 / 0 / 0 / 1)</option>
+          </select>
+        </label>
+        <button id="newgame" class="primary">New city</button>
+      </div>
+
+      <div class="palette" id="palette" role="group" aria-label="Tower colour"></div>
+
+      <div class="board-wrap"><div class="board hints" id="board" role="grid" aria-label="City grid"></div></div>
+      <div class="status" id="status" aria-live="polite">Pick a colour and click a cell.</div>
+    </section>
+
+    <aside class="card">
+      <div class="score-label">Score</div>
+      <div class="score" id="score">0</div>
+      <div class="best" id="best"></div>
+
+      <div class="counts" id="counts"></div>
+
+      <div class="row">
+        <button id="undo" title="Undo (Ctrl+Z)">&#8630; Undo</button>
+        <button id="redo" title="Redo (Ctrl+Shift+Z or Ctrl+Y)">Redo &#8631;</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="reset" title="Clear the board (can be undone)">Clear board</button>
+        <button id="share" title="Copy a link to this city">Copy link</button>
+      </div>
+      <label class="toggle"><input type="checkbox" id="hints" checked> Highlight where the selected colour fits</label>
+
+      <div class="log">
+        <h3>Moves <span id="movecount" style="font-weight:400;color:var(--muted)"></span>
+          <button id="copymoves" title="Copy as a Python list of (row, col, color)">Copy as Python</button></h3>
+        <ol class="moves" id="moves"></ol>
+        <div class="help">Click a move to jump back to it. Keys: <b>1</b>&ndash;<b>4</b> pick a colour, <b>Ctrl+Z</b> undo, <b>Ctrl+Y</b> redo. Drag a tower from the palette onto the board. Drag a tower off the grid to remove it. Drag from an empty cell to paint several cells. <b>Esc</b> cancels a drag.</div>
+      </div>
+    </aside>
+  </div>
+
+  <footer>Rows and columns are 0-indexed in the move list, matching the <code>TowerBlocksOptimizer</code> repo.</footer>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  const COLORS = [
+    { name: "Blue",   css: "var(--c0)" },
+    { name: "Red",    css: "var(--c1)" },
+    { name: "Green",  css: "var(--c2)" },
+    { name: "Yellow", css: "var(--c3)" },
+  ];
+  const SCORING = {
+    towerbloxx: [205, 966, 2677, 5738],
+    simple:     [1, 2, 3, 4],
+    yellow:     [0, 0, 0, 1],
+  };
+  // Best known values from the README; all of these are proven optimal.
+  const BEST = {
+    "5x5:towerbloxx": 95691,
+    "5x5:simple": 81,
+    "5x5:yellow": 13,
+    "10x10:yellow": 58,
+  };
+  const EMPTY = -1;
+  const MAX = 12;
+
+  // ---- state ----
+  let n = 5, m = 5, scoring = "towerbloxx";
+  let moves = [];      // full history: [row, col, color]
+  let pos = 0;         // number of moves currently applied (moves[0..pos-1])
+  let grid = [];       // derived from moves[0..pos-1]
+  let selected = 0;
+
+  const $ = (id) => document.getElementById(id);
+  const boardEl = $("board");
+
+  // ---- rules ----
+  function neighbors(r, c) {
+    const out = [];
+    if (r > 0) out.push([r - 1, c]);
+    if (r < n - 1) out.push([r + 1, c]);
+    if (c > 0) out.push([r, c - 1]);
+    if (c < m - 1) out.push([r, c + 1]);
+    return out;
+  }
+  // Colours in {0,...,k-1} that are not present among the neighbours of (r,c).
+  function missing(g, r, c, k) {
+    const have = new Set(neighbors(r, c).map(([p, q]) => g[p][q]));
+    const miss = [];
+    for (let j = 0; j < k; j++) if (!have.has(j)) miss.push(j);
+    return miss;
+  }
+  const canPlace = (g, r, c, k) => missing(g, r, c, k).length === 0;
+
+  function emptyGrid() {
+    return Array.from({ length: n }, () => Array(m).fill(EMPTY));
+  }
+  function rebuild() {
+    grid = emptyGrid();
+    for (let i = 0; i < pos; i++) {
+      const [r, c, k] = moves[i];
+      grid[r][c] = k;
+    }
+  }
+  function score(g) {
+    const s = SCORING[scoring];
+    let t = 0;
+    for (const row of g) for (const k of row) if (k !== EMPTY) t += s[k];
+    return t;
+  }
+
+  // ---- actions ----
+  function place(r, c, k, quiet) {
+    if (grid[r][c] === k) return false;
+    const miss = missing(grid, r, c, k);
+    if (miss.length) {
+      if (!quiet) {
+        const need = miss.map((j) => COLORS[j].name.toLowerCase());
+        setStatus(`${COLORS[k].name} at (${r}, ${c}) needs a ${listify(need)} neighbour.`, "bad");
+        shake(r, c);
+      }
+      return false;
+    }
+    moves = moves.slice(0, pos);   // placing after an undo discards the redo branch
+    moves.push([r, c, k]);
+    pos = moves.length;
+    grid[r][c] = k;
+    setStatus(`Placed ${COLORS[k].name.toLowerCase()} at (${r}, ${c}).`);
+    render();
+    return true;
+  }
+  // Remove a tower, leaving the cell empty.
+  function removeTower(r, c) {
+    const k = grid[r][c];
+    if (k === EMPTY) return false;
+    moves = moves.slice(0, pos);
+    moves.push([r, c, EMPTY]);
+    pos = moves.length;
+    grid[r][c] = EMPTY;
+    setStatus(`Removed the ${COLORS[k].name.toLowerCase()} tower at (${r}, ${c}).`);
+    render();
+    return true;
+  }
+  function jump(p) {
+    pos = Math.max(0, Math.min(moves.length, p));
+    rebuild();
+    render();
+  }
+  function undo() { if (pos > 0) { jump(pos - 1); setStatus("Undid one move."); } }
+  function redo() { if (pos < moves.length) { jump(pos + 1); setStatus("Redid one move."); } }
+
+  function newGame(rows, cols, sc, initialMoves) {
+    n = clamp(rows, 1, MAX); m = clamp(cols, 1, MAX); scoring = SCORING[sc] ? sc : "towerbloxx";
+    $("rows").value = n; $("cols").value = m; $("scoring").value = scoring;
+    moves = []; pos = 0; grid = emptyGrid();
+    // Replay moves from a shared link, stopping at the first invalid one.
+    for (const [r, c, k] of initialMoves || []) {
+      if (!(r < n && c < m && k >= EMPTY && k <= 3) || !canPlace(grid, r, c, k)) break;
+      moves.push([r, c, k]); grid[r][c] = k;
+    }
+    pos = moves.length;
+    buildBoard();
+    render();
+  }
+
+  // ---- rendering ----
+  function buildBoard() {
+    boardEl.style.setProperty("--n", n);
+    boardEl.style.setProperty("--m", m);
+    boardEl.innerHTML = "";
+    for (let r = 0; r < n; r++) for (let c = 0; c < m; c++) {
+      const b = document.createElement("button");
+      b.className = "cell";
+      b.dataset.r = r; b.dataset.c = c;
+      b.setAttribute("role", "gridcell");
+      boardEl.appendChild(b);
+    }
+  }
+  function cellEl(r, c) { return boardEl.children[r * m + c]; }
+
+  function render() {
+    const last = pos > 0 ? moves[pos - 1] : null;
+    for (let r = 0; r < n; r++) for (let c = 0; c < m; c++) {
+      const el = cellEl(r, c);
+      const k = grid[r][c];
+      el.dataset.k = k;
+      const ok = grid[r][c] !== selected && canPlace(grid, r, c, selected);
+      el.classList.toggle("ok", ok);
+      el.classList.toggle("last", !!last && last[0] === r && last[1] === c);
+      const what = k === EMPTY ? "empty" : COLORS[k].name.toLowerCase();
+      el.setAttribute("aria-label", `Row ${r}, column ${c}: ${what}`);
+      el.title = `(${r}, ${c}) ${what}` + (ok ? ` · ${COLORS[selected].name.toLowerCase()} fits here` : "");
+    }
+    boardEl.style.setProperty("--hint", COLORS[selected].css);
+
+    // palette
+    const pts = SCORING[scoring];
+    [...$("palette").children].forEach((el, k) => {
+      el.setAttribute("aria-pressed", String(k === selected));
+      el.querySelector(".pts").textContent = `${pts[k].toLocaleString()} pts`;
+    });
+
+    // score
+    const s = score(grid);
+    $("score").textContent = s.toLocaleString();
+    const best = BEST[`${n}x${m}:${scoring}`];
+    const bestEl = $("best");
+    if (best !== undefined) {
+      bestEl.textContent = s >= best ? `Optimal! Best possible is ${best.toLocaleString()}.` : `Best possible: ${best.toLocaleString()} (${(100 * s / best).toFixed(1)}%)`;
+      bestEl.classList.toggle("hit", s >= best);
+    } else {
+      bestEl.textContent = `${n * m} cells`;
+      bestEl.classList.remove("hit");
+    }
+
+    // counts
+    const cnt = [0, 0, 0, 0];
+    for (const row of grid) for (const k of row) if (k !== EMPTY) cnt[k]++;
+    $("counts").innerHTML = cnt.map((x, k) =>
+      `<div class="count" title="${COLORS[k].name}"><span class="dot" style="background:${COLORS[k].css}"></span>${x}</div>`).join("");
+
+    // buttons
+    $("undo").disabled = pos === 0;
+    $("redo").disabled = pos === moves.length;
+    $("reset").disabled = pos === 0;
+
+    // move list
+    const list = $("moves");
+    $("movecount").textContent = moves.length ? `${pos}${pos < moves.length ? " / " + moves.length : ""}` : "";
+    if (!moves.length) {
+      list.innerHTML = `<li class="empty">No moves yet.</li>`;
+    } else {
+      list.innerHTML = `<li data-p="0" class="${pos === 0 ? "current" : ""}"><span class="i">0</span><span>start (empty)</span></li>` +
+        moves.map(([r, c, k], i) =>
+          `<li data-p="${i + 1}" class="${i >= pos ? "future" : ""}${i === pos - 1 ? " current" : ""}">` +
+          `<span class="i">${i + 1}</span>` +
+          (k === EMPTY
+            ? `<span class="d" style="box-shadow:0 0 0 1px var(--muted) inset"></span><span>(${r}, ${c}, None)</span><span style="color:var(--muted)">removed</span></li>`
+            : `<span class="d" style="background:${COLORS[k].css}"></span><span>(${r}, ${c}, ${k})</span><span style="color:var(--muted)">${COLORS[k].name.toLowerCase()}</span></li>`)).join("");
+      const cur = list.querySelector("li.current");
+      if (cur) cur.scrollIntoView({ block: "nearest" });
+    }
+    writeHash();
+  }
+
+  function buildPalette() {
+    const pal = $("palette");
+    COLORS.forEach((col, k) => {
+      // A plain element rather than <button>: Firefox handles presses on buttons
+      // specially, which interferes with drag-and-drop.
+      const b = document.createElement("div");
+      b.className = "swatch";
+      b.setAttribute("role", "button");
+      b.setAttribute("tabindex", "0");
+      b.setAttribute("draggable", "false");
+      b.title = `${col.name}: click to select, or drag onto the board`;
+      b.innerHTML = `<span class="chip" style="background:${col.css}"></span>` +
+        `<span class="txt"><span class="name">${col.name}</span><span class="pts"></span></span><kbd>${k + 1}</kbd>`;
+      b.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(k); }
+      });
+      b.addEventListener("pointerdown", (e) => {
+        if (e.button > 0) return;
+        // Stop the browser from starting a text selection or native drag.
+        e.preventDefault();
+        try { b.setPointerCapture(e.pointerId); } catch (_) {}
+        drag = { k, x0: e.clientX, y0: e.clientY, ghost: null, over: null };
+      });
+      pal.appendChild(b);
+    });
+  }
+  function select(k) { selected = k; render(); }
+
+  // ---- helpers ----
+  function setStatus(msg, kind) {
+    const el = $("status");
+    el.textContent = msg;
+    el.className = "status" + (kind ? " " + kind : "");
+  }
+  function shake(r, c) {
+    const el = cellEl(r, c);
+    el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake");
+  }
+  function listify(a) {
+    if (a.length <= 1) return a.join("");
+    return a.slice(0, -1).join(", ") + " and " + a[a.length - 1];
+  }
+  function clamp(x, lo, hi) { x = parseInt(x, 10); return isNaN(x) ? lo : Math.max(lo, Math.min(hi, x)); }
+
+  // ---- shareable links: #5x5/towerbloxx/<moves>, each move = 3 base-36 chars ----
+  // A removal is stored as colour "x".
+  function encodeMoves(ms) { return ms.map(([r, c, k]) => r.toString(36) + c.toString(36) + (k === EMPTY ? "x" : k)).join(""); }
+  function writeHash() {
+    const h = `#${n}x${m}/${scoring}` + (pos ? "/" + encodeMoves(moves.slice(0, pos)) : "");
+    if (location.hash !== h) history.replaceState(null, "", h);
+  }
+  function readHash() {
+    const mt = /^#(\d+)x(\d+)\/(\w+)(?:\/([0-9a-z]*))?$/.exec(location.hash);
+    if (!mt) return false;
+    const ms = [];
+    const s = mt[4] || "";
+    for (let i = 0; i + 2 < s.length; i += 3) ms.push([parseInt(s[i], 36), parseInt(s[i + 1], 36), s[i + 2] === "x" ? EMPTY : parseInt(s[i + 2], 36)]);
+    newGame(+mt[1], +mt[2], mt[3], ms);
+    if (ms.length && pos < ms.length) setStatus(`Loaded ${pos} of ${ms.length} moves; the rest were invalid.`, "bad");
+    else if (ms.length) setStatus(`Loaded a city with ${ms.length} moves.`);
+    return true;
+  }
+
+  async function copyText(text, okMsg) {
+    try { await navigator.clipboard.writeText(text); setStatus(okMsg, "good"); }
+    catch { window.prompt("Copy this:", text); }
+  }
+
+  // ---- input on the board ----
+  // Press on an empty cell: place the selected colour, and keep painting while dragging.
+  // Press on a tower: a quick click overwrites it with the selected colour;
+  //   dragging lifts the tower, and releasing it outside the grid removes it.
+  function makeGhost(k) {
+    const size = cellEl(0, 0).getBoundingClientRect().width;
+    const g = document.createElement("div");
+    g.className = "ghost";
+    g.style.width = g.style.height = size + "px";
+    g.style.background = COLORS[k].css;
+    document.body.appendChild(g);
+    document.body.classList.add("dragging");
+    return g;
+  }
+  function insideBoard(x, y) {
+    const b = boardEl.getBoundingClientRect();
+    return x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
+  }
+  let painting = false;
+  let lift = null;   // { r, c, k, x0, y0, ghost, out }
+  boardEl.addEventListener("pointerdown", (e) => {
+    const el = e.target.closest(".cell");
+    if (!el || e.button > 0) return;
+    e.preventDefault();
+    const r = +el.dataset.r, c = +el.dataset.c;
+    if (grid[r][c] === EMPTY) {
+      painting = true;
+      place(r, c, selected, false);
+    } else {
+      lift = { r, c, k: grid[r][c], x0: e.clientX, y0: e.clientY, ghost: null, out: false };
+    }
+  });
+  window.addEventListener("pointermove", (e) => {
+    if (painting) {
+      const cell = cellAt(e.clientX, e.clientY);
+      if (cell) place(+cell.dataset.r, +cell.dataset.c, selected, true);
+      return;
+    }
+    if (!lift) return;
+    if (!lift.ghost) {
+      if (Math.hypot(e.clientX - lift.x0, e.clientY - lift.y0) < 5) return;
+      lift.ghost = makeGhost(lift.k);
+      cellEl(lift.r, lift.c).classList.add("lifted");
+    }
+    lift.ghost.style.left = e.clientX + "px";
+    lift.ghost.style.top = e.clientY + "px";
+    const out = !insideBoard(e.clientX, e.clientY);
+    if (out !== lift.out || !lift.shown) {
+      lift.out = out; lift.shown = true;
+      lift.ghost.classList.toggle("trash", out);
+      boardEl.classList.toggle("removing", out);
+      const what = `${COLORS[lift.k].name.toLowerCase()} tower at (${lift.r}, ${lift.c})`;
+      if (out) setStatus(`Release to remove the ${what}.`, "bad");
+      else setStatus(`Drag the ${what} outside the grid to remove it.`);
+    }
+  });
+  function endLift(drop) {
+    if (!lift) return;
+    const L = lift; lift = null;
+    if (!L.ghost) { if (drop) place(L.r, L.c, selected, false); return; }   // quick click: overwrite
+    L.ghost.remove();
+    document.body.classList.remove("dragging");
+    boardEl.classList.remove("removing");
+    cellEl(L.r, L.c).classList.remove("lifted");
+    if (drop && L.out) removeTower(L.r, L.c);
+    else setStatus("Towers can't be moved. Drag one outside the grid to remove it.");
+  }
+  window.addEventListener("pointerup", () => { painting = false; endLift(true); });
+  window.addEventListener("pointercancel", () => { painting = false; endLift(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && lift) endLift(false); });
+  // ---- input: drag a tower from the palette onto the board ----
+  let drag = null;   // { k, x0, y0, ghost, over }
+  function cellAt(x, y) {
+    const el = document.elementFromPoint(x, y);
+    const cell = el && el.closest && el.closest(".cell");
+    return cell && boardEl.contains(cell) ? cell : null;
+  }
+  function setOver(cell) {
+    if (drag.over === cell) return;
+    if (drag.over) drag.over.classList.remove("drop-ok", "drop-bad");
+    drag.over = cell;
+    if (!cell) { setStatus(`Drop the ${COLORS[drag.k].name.toLowerCase()} tower on a cell.`); return; }
+    const r = +cell.dataset.r, c = +cell.dataset.c, k = drag.k;
+    const miss = missing(grid, r, c, k);
+    if (grid[r][c] === k) {
+      setStatus(`(${r}, ${c}) is already ${COLORS[k].name.toLowerCase()}.`);
+    } else if (miss.length) {
+      cell.classList.add("drop-bad");
+      setStatus(`${COLORS[k].name} at (${r}, ${c}) needs a ${listify(miss.map((j) => COLORS[j].name.toLowerCase()))} neighbour.`, "bad");
+    } else {
+      cell.classList.add("drop-ok");
+      setStatus(`Release to place ${COLORS[k].name.toLowerCase()} at (${r}, ${c}).`, "good");
+    }
+  }
+  window.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    if (!drag.ghost) {
+      if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 5) return;
+      select(drag.k);
+      drag.ghost = makeGhost(drag.k);
+    }
+    drag.ghost.style.left = e.clientX + "px";
+    drag.ghost.style.top = e.clientY + "px";
+    setOver(cellAt(e.clientX, e.clientY));
+  });
+  function endDrag(drop) {
+    if (!drag) return;
+    const d = drag; drag = null;
+    if (!d.ghost) { if (drop) select(d.k); return; }   // never moved: a plain click selects
+    d.ghost.remove();
+    document.body.classList.remove("dragging");
+    if (d.over) {
+      d.over.classList.remove("drop-ok", "drop-bad");
+      if (drop) place(+d.over.dataset.r, +d.over.dataset.c, d.k, false);
+    } else {
+      setStatus("Drag cancelled.");
+    }
+  }
+  window.addEventListener("pointerup", () => endDrag(true));
+  document.addEventListener("dragstart", (e) => e.preventDefault());
+  window.addEventListener("pointercancel", () => endDrag(false));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && drag) { if (drag.over) drag.over = (drag.over.classList.remove("drop-ok", "drop-bad"), null); endDrag(false); } });
+
+  // keyboard activation of a focused cell
+  boardEl.addEventListener("keydown", (e) => {
+    const el = e.target.closest(".cell");
+    if (el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); place(+el.dataset.r, +el.dataset.c, selected, false); }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.target.matches("input, select")) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+    else if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }
+    else if (!mod && "1234".includes(e.key) && e.key.length === 1) select(+e.key - 1);
+  });
+
+  $("undo").addEventListener("click", undo);
+  $("redo").addEventListener("click", redo);
+  $("reset").addEventListener("click", () => {
+    // Clearing is itself undoable: keep history, just jump to the start.
+    jump(0); setStatus("Board cleared. Use Redo to step forward again.");
+  });
+  $("newgame").addEventListener("click", () => {
+    newGame($("rows").value, $("cols").value, $("scoring").value);
+    setStatus("New city. Pick a colour and click a cell.");
+  });
+  $("scoring").addEventListener("change", () => { scoring = $("scoring").value; render(); });
+  $("hints").addEventListener("change", (e) => boardEl.classList.toggle("hints", e.target.checked));
+  $("moves").addEventListener("click", (e) => {
+    const li = e.target.closest("li[data-p]");
+    if (li) { jump(+li.dataset.p); setStatus(`Jumped to move ${li.dataset.p}.`); }
+  });
+  $("share").addEventListener("click", () => copyText(location.href, "Link copied. It reopens this exact city and move list."));
+  $("copymoves").addEventListener("click", () => {
+    const py = "moves = [" + moves.slice(0, pos).map(([r, c, k]) => `(${r}, ${c}, ${k === EMPTY ? "None" : k})`).join(", ") + "]";
+    copyText(py, "Moves copied as a Python list.");
+  });
+  window.addEventListener("hashchange", () => { readHash(); });
+
+  // ---- boot ----
+  buildPalette();
+  if (!readHash()) newGame(5, 5, "towerbloxx");
+})();
+</script>
+</body>
+</html>
